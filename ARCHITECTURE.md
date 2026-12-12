@@ -36,7 +36,7 @@ Hai bộ gom lượt cập nhật ngữ cảnh hội thoại dùng chung cho LLM
 | STT | OpenAI `gpt-4o-transcribe` | `AGENT_LANGUAGE=vi` | Chỉ định tiếng Việt khi nhận dạng câu hỏi. |
 | LLM | OpenAI `gpt-4.1-mini` | `LLM_TEMPERATURE=0.3`, `LLM_MAX_TOKENS=300`, `LLM_BASE_URL` trống | Hỗ trợ gọi tool. Temperature thấp hạn chế biến động và giới hạn token phù hợp với câu trả lời ngắn. |
 | TTS | OpenAI Realtime `gpt-realtime-2.1-mini` | `AGENT_LANGUAGE=vi`, `TTS_VOICE=marin`, `TTS_SPEED=1.0`, `TTS_INSTRUCTIONS=Đọc bằng tiếng Việt, giọng ấm, tốc độ vừa phải.` | Đặt giọng và nhịp đọc cho câu trả lời tiếng Việt. |
-| VAD / turn-taking | Silero VAD | `VAD_STOP_SECS=0.2` giây, `VAD_CONFIDENCE=0.7`, `ALLOW_INTERRUPTIONS=true` | Dùng khoảng im lặng ngắn để phát hiện cuối lượt và cho phép học viên nói chen. |
+| VAD / turn-taking | Silero VAD | `VAD_STOP_SECS=0.6` giây (đặt trong `.env`; `.env.example` giữ 0.2), `VAD_CONFIDENCE=0.7`, `ALLOW_INTERRUPTIONS=true` | Theo thí nghiệm mục 4: 0.6 s ít tách lượt khi ngập ngừng, vẫn cho phép học viên nói chen. |
 | Knowledge base | knowledge/faq.md (≥ 18 mục, nguồn: tài liệu lab trong repo) | `KNOWLEDGE_PATH=knowledge/faq.md`, `KB_TOP_K=3`, `KB_MIN_SCORE=0.2` | Tra cứu Markdown cục bộ, giới hạn số mục đưa vào ngữ cảnh và lọc mục dưới ngưỡng. |
 
 ## 3. Grounding và an toàn
@@ -52,22 +52,22 @@ Hai bộ gom lượt cập nhật ngữ cảnh hội thoại dùng chung cho LLM
 
 | # | Thay đổi so với baseline | Latency TB (s) | Số lần bị cắt lời | Đúng / tổng | Nhận xét |
 | --- | --- | ---: | ---: | ---: | --- |
-| 0 | Baseline (`.env.example`) | TODO | TODO | TODO | TODO |
-| 1 | `VAD_STOP_SECS=0.6` | TODO | TODO | TODO | TODO |
-| 2 | `LLM_MAX_TOKENS=150` | TODO | TODO | TODO | TODO |
-| 3 | `TTS_VOICE=cedar` | TODO | TODO | TODO | TODO |
+| 0 | Baseline (`.env.example`) | 4.21 (p90 8.27) | 0 | 4/5 | Session `b3766b2e`. STT nghe "grounding" thành "grading" nên `search_knowledge` trả found=false; 1 lượt LLM TTFB 6.1 s kéo latency lên 8.3 s |
+| 1 | `VAD_STOP_SECS=0.6` | 2.81 (p90 3.22) | 0 | 5/5 | Session `6107ff12`. Câu "grounding" lần này STT nghe đúng nên trả lời đúng 25 điểm; không có lượt LLM chậm bất thường |
+| 2 | `LLM_MAX_TOKENS=150` | 2.10 (p90 2.78) | 0 (người dùng đếm); transcript có 1 lượt bị tách ("Bot." rồi phần còn lại) | 2/5 lần hỏi đầu (4/5 tính cả hỏi lại) | Session `abc99121`, 15 lượt. STT nghe sai nhiều ("Voice Action Evil", "VAD stop sex", mảnh rác "롱?", "Lung."), bot hỏi lại nhiều lần; câu VAD cuối cùng trả lời sai hướng ("dừng sớm hơn"). Latency thấp hơn một phần vì nhiều câu hỏi lại ngắn |
+| 3 | `TTS_VOICE=cedar` | 2.68 (p90 3.36) | 0 | 3/5 lần hỏi đầu (5/5 tính cả hỏi lại) | Session `43572bfc`. STT nghe "grounding" thành "rounding" và "VAD stop secs" thành "VLD stocksex", bot từ chối/hỏi lại, hỏi lại thì đúng. Người dùng nhận xét giọng cedar kém tự nhiên hơn marin khi đọc tiếng Việt |
 
-Kết luận cấu hình chốt và đánh đổi giữa độ trễ, cắt lời và độ đúng — TODO.
+Kết luận: chốt cấu hình #1 (`VAD_STOP_SECS=0.6`, `LLM_MAX_TOKENS=300`, `TTS_VOICE=marin`, phần còn lại như baseline). Đây là cấu hình duy nhất đúng 5/5 ngay lần hỏi đầu và không có lượt bị tách. Latency đo được (2.81 s) chưa gồm thời gian VAD chờ im lặng, nên thời gian chờ thực tế cao hơn baseline khoảng 0.4 s; đổi lại câu nói có ngập ngừng ít bị chia đôi (ở #2 với 0.2 s, "Bot." bị tách thành một lượt riêng). `LLM_MAX_TOKENS=150` không cải thiện rõ: latency thấp hơn chủ yếu vì nhiều câu hỏi lại ngắn. Giọng `cedar` không nhanh hơn và nghe kém tự nhiên hơn `marin`. Hạn chế: mỗi cấu hình chỉ 5 câu, một người nói, nên chênh lệch latency chịu ảnh hưởng lớn của biến động LLM TTFB (có lượt 6.1 s ở #0) và lỗi STT với thuật ngữ tiếng Anh ("grounding", "eval", "VAD stop secs"), là nguồn lỗi lớn nhất ở mọi cấu hình. Ở phiên eval 26 câu với cấu hình chốt (`docs/EVALUATION.md`), latency trung bình lên 4.92 s do có lượt LLM TTFB 14–17 s, cho thấy số đo 5 câu chưa đủ ổn định. Pipecat 1.18 cũng cảnh báo `stop_secs` 0.6 khác giá trị khuyến nghị 0.2 mà turn analyzer dùng để ước lượng p99.
 
 ## 5. Xử lý tình huống lỗi
 
 | Tình huống | Hành vi mong muốn | Đã kiểm tra? |
 | --- | --- | --- |
-| Câu hỏi ngoài tài liệu | Prompt yêu cầu tra cứu. Khi nhận `found=false`, bot báo chưa có thông tin trong tài liệu và gợi ý hỏi chủ đề khác. | TODO |
-| STT nghe sai / câu mơ hồ | Khi lời nhận dạng thiếu rõ ràng, prompt yêu cầu bot hỏi lại một câu ngắn. | TODO |
-| Người dùng ngắt lời | Khi `ALLOW_INTERRUPTIONS=true`, Pipecat cho phép lượt nói mới của người dùng ngắt lời đang phát. Lượt trợ lý có nội dung được ghi kèm cờ `interrupted`. Với `false`, `AlwaysUserMuteStrategy` bỏ qua mic phía agent khi bot đang nói. | TODO |
-| Provider lỗi 401/429/timeout | Dùng `voice-agent check --online` để kiểm tra trước khi chạy. Trong phiên, lỗi được giao cho Pipecat và SDK của provider. Bot không có retry, fallback hay câu thông báo lỗi bằng giọng nói do ứng dụng định nghĩa. | TODO |
-| Người dùng im lặng lâu | Sau lời chào, bot chờ lượt nói tiếp theo. Pipeline hiện không cấu hình lời nhắc khi im lặng. Khi client ngắt kết nối, bot hủy worker runner. | TODO |
+| Câu hỏi ngoài tài liệu | Prompt yêu cầu tra cứu. Khi nhận `found=false`, bot báo chưa có thông tin trong tài liệu và gợi ý hỏi chủ đề khác. | Có: "Giá vàng SJC hôm nay" bị từ chối ở cả 4 cấu hình (sessions `b3766b2e`, `6107ff12`, `abc99121`, `43572bfc`) |
+| STT nghe sai / câu mơ hồ | Khi lời nhận dạng thiếu rõ ràng, prompt yêu cầu bot hỏi lại một câu ngắn. | Có: khi STT ra "VLD stocksex" hoặc mảnh rác "롱?", bot hỏi lại ("Bạn nói rõ hơn được không?") thay vì đoán (sessions `abc99121`, `43572bfc`) |
+| Người dùng ngắt lời | Khi `ALLOW_INTERRUPTIONS=true`, Pipecat cho phép lượt nói mới của người dùng ngắt lời đang phát. Lượt trợ lý có nội dung được ghi kèm cờ `interrupted`. Với `false`, `AlwaysUserMuteStrategy` bỏ qua mic phía agent khi bot đang nói. | Có: session `fe7fb1c8` câu 9, người dùng nói "Dừng lại cho mình hỏi câu khác" khi bot đang đọc, lượt trợ lý ghi `interrupted: true`, bot dừng và nghe câu mới |
+| Provider lỗi 401/429/timeout | Dùng `voice-agent check --online` để kiểm tra trước khi chạy. Trong phiên, lỗi được giao cho Pipecat và SDK của provider. Bot không có retry, fallback hay câu thông báo lỗi bằng giọng nói do ứng dụng định nghĩa. | Một phần: `voice-agent check --online` với key giả báo `key bị từ chối (HTTP 401)` và exit code 1. Lỗi 429/timeout giữa phiên chưa tái hiện được |
+| Người dùng im lặng lâu | Sau lời chào, bot chờ lượt nói tiếp theo. Pipeline hiện không cấu hình lời nhắc khi im lặng. Khi client ngắt kết nối, bot hủy worker runner. | Có: session `fe7fb1c8` im lặng ~19 s sau câu cuối, bot không nhắc (đúng như thiết kế hiện tại); khi ngắt kết nối log ghi `Client disconnected` và đường dẫn transcript |
 
 ## 6. Tái lập môi trường
 
@@ -88,4 +88,4 @@ voice-agent check --online
 voice-agent run
 ```
 
-Phần cứng và mạng thực tế khi đo latency — TODO.
+Phần cứng và mạng thực tế khi đo latency: Intel Core i5-10400F, RAM 24 GB, Windows 11; kết nối WiFi (link 866.7 Mbps), ping trung bình tới `api.openai.com` 23 ms (4 gói, đo ngày 2026-12-12). Server chạy `localhost:7860`, client Chrome trên cùng máy.
