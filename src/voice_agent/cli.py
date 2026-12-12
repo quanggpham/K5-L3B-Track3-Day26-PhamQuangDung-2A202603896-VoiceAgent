@@ -1,4 +1,4 @@
-"""CLI: voice-agent {check, ask, eval, run, submission-check}."""
+"""CLI: voice-agent {check, ask, eval, latency, run, submission-check}."""
 
 from __future__ import annotations
 
@@ -7,11 +7,15 @@ import os
 import re
 import subprocess
 import sys
+from glob import glob
+from pathlib import Path
 
 from .config import PROJECT_ROOT, ConfigError, load_config
 from .evaluation import accuracy, load_cases, run_eval
 from .knowledge import KnowledgeBase
+from .latency import latency_stats
 from .tools import search_knowledge
+from .transcript import read_transcript
 
 EVAL_PATH = PROJECT_ROOT / "eval" / "questions.json"
 
@@ -117,6 +121,28 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0 if acc >= MIN_EVAL_ACCURACY else 1
 
 
+def cmd_latency(args: argparse.Namespace) -> int:
+    paths = dict.fromkeys(
+        Path(match).resolve() for pattern in args.files for match in glob(pattern)
+    )
+    samples = []
+    for path in paths:
+        try:
+            samples.extend(
+                row["latency_s"] for row in read_transcript(path) if row.get("type") == "latency"
+            )
+        except (OSError, ValueError) as exc:
+            print(f"{path}: {exc}", file=sys.stderr)
+            return 1
+    stats = latency_stats(samples)
+    if stats is None:
+        print("count=0 (chưa có dữ liệu latency)")
+        return 0
+    count, mean_s, p90_s = stats
+    print(f"count={count} mean={mean_s:.3f} s p90={p90_s:.3f} s")
+    return 0
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     """Chạy Pipecat runner. Runner cần ``bot()`` nằm trong module __main__."""
     try:
@@ -213,6 +239,10 @@ def build_parser() -> argparse.ArgumentParser:
     ev = sub.add_parser("eval", help="Đo retrieval accuracy trên eval/questions.json (offline)")
     ev.add_argument("--path", default=EVAL_PATH)
     ev.set_defaults(func=cmd_eval)
+
+    latency = sub.add_parser("latency", help="Thống kê latency từ transcript JSONL (offline)")
+    latency.add_argument("files", nargs="+", help="Đường dẫn hoặc glob tới transcript JSONL")
+    latency.set_defaults(func=cmd_latency)
 
     run = sub.add_parser("run", help="Chạy voice agent, mở http://localhost:7860/client")
     run.add_argument("--host", default="localhost")

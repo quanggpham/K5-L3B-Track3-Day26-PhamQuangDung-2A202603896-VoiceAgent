@@ -15,7 +15,13 @@ import uuid
 
 from loguru import logger
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
-from pipecat.frames.frames import LLMRunFrame, TTSSpeakFrame
+from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    LLMRunFrame,
+    TTSSpeakFrame,
+    UserStoppedSpeakingFrame,
+)
+from pipecat.observers.base_observer import BaseObserver, FramePushed
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -23,6 +29,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
+from pipecat.processors.frame_processor import FrameDirection
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
@@ -31,10 +38,30 @@ from pipecat.workers.runner import WorkerRunner
 
 from .config import AgentConfig, load_config
 from .knowledge import KnowledgeBase
+from .latency import TurnLatency
 from .prompts import build_system_prompt
 from .services import build_llm, build_stt, build_tts, build_vad
 from .tools import SEARCH_KNOWLEDGE, knowledge_tool_schema, make_knowledge_handler
 from .transcript import TranscriptLogger
+
+
+class LatencyObserver(BaseObserver):
+    def __init__(self, transcript: TranscriptLogger):
+        super().__init__(observe_every_push=False)
+        self._transcript = transcript
+        self._latency = TurnLatency()
+
+    async def on_push_frame(self, data: FramePushed):
+        frame = data.frame
+        # Pipecat báo lần push đầu tiên của cả hai frame trong một broadcast.
+        if frame.broadcast_sibling_id is not None and data.direction != FrameDirection.DOWNSTREAM:
+            return
+        if isinstance(frame, UserStoppedSpeakingFrame):
+            self._latency.user_stopped(data.timestamp)
+        elif isinstance(frame, BotStartedSpeakingFrame):
+            latency_s = self._latency.bot_started(data.timestamp)
+            if latency_s is not None:
+                self._transcript.write_latency(latency_s)
 
 
 async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: AgentConfig):
@@ -74,6 +101,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
         pipeline,
         # enable_metrics: log TTFB/processing time của STT, LLM, TTS -> dùng cho bảng latency.
         params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
+        observers=[LatencyObserver(transcript)],
     )
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
