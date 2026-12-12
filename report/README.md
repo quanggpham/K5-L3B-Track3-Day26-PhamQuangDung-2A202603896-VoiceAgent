@@ -2,9 +2,9 @@
 
 ## Người nộp
 
-- Họ tên và MSSV (hoặc tên nhóm):
-- Lớp (L3A / L3B):
-- Domain đã chọn:
+- Họ tên và MSSV (hoặc tên nhóm): Phạm Quang Dũng, 2A202603896
+- Lớp (L3A / L3B): L3B
+- Domain đã chọn: Trợ lý hướng dẫn lab Day 26 Voice Agent
 
 ## Video demo
 
@@ -17,6 +17,7 @@ Link video: <dán link Google Drive vào đây>
 
 | Công cụ | Dùng cho phần nào |
 | --- | --- |
-| | |
+| Claude Code (Claude Opus 5.5) | điều phối, review, commit |
+| Codex (GPT) workers | viết knowledge base + bộ eval, code bài nâng cao C (đo latency tự động) + test, soạn ARCHITECTURE.md và report |
 
-Không dùng AI thì ghi "Không sử dụng".
+Học viên trực tiếp thực hiện các lượt hội thoại, lưu transcript từ phiên chạy thật, ghi số đo latency và quay video demo. AI không tạo các minh chứng này.
